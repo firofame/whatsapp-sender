@@ -1,0 +1,14 @@
+{
+  "name": "whatsapp-sender",
+  "version": "0.1.0",
+  "description": "Send OGG voice notes and text to WhatsApp via Baileys (no browser)",
+  "private": true,
+  "type": "module",
+  "bin": { "send-whatsapp": "./send-whatsapp.mjs" },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "baileys": "7.0.0-rc14",
+    "pino": "9.6.0",
+    "qrcode-terminal": "0.12.0"
+  }
+}
