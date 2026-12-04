@@ -1,34 +1,48 @@
-# WhatsApp Voice Note Sender
+# WhatsApp Voice Note Sender (Baileys)
 
-Send OGG audio files as WhatsApp voice notes via WhatsApp Web.
+Send OGG/Opus files as native WhatsApp voice notes, plus plain text, from the command line.
 
-Uses Playwright to drive WhatsApp Web and injects [WPPConnect/wa-js](https://github.com/nicasiomobica/nicasiomobica/wa-js) to send audio as real PTT (push-to-talk) voice notes with waveform.
+Uses [Baileys](https://github.com/WhiskeySockets/Baileys), which talks the WhatsApp Web protocol directly as a linked device. This is the same approach OpenClaw and Hermes Agent use. There is no browser, no display and no injected page scripts.
 
 ## Setup
 
+Requires Node 20+ and ffmpeg (used for the voice-note waveform, durations and splitting large files).
+
 ```bash
-uv sync
-uv run playwright install chromium
+npm install
 ```
 
-## Usage
+## Link your WhatsApp (once)
 
-### First-time login (scan QR code)
+Either scan a QR code shown in the terminal:
+
 ```bash
-uv run python send_whatsapp.py --login
+node send-whatsapp.mjs --login
 ```
 
-### Send voice note(s)
+or use a pairing code. This works over SSH or anywhere you can't scan:
+
 ```bash
-uv run python send_whatsapp.py 919876543210 audio.ogg
-uv run python send_whatsapp.py 919876543210 part1.ogg part2.ogg part3.ogg
+node send-whatsapp.mjs --pair 919876543210
 ```
 
-Phone number should include country code without `+` (e.g. `919876543210`).
+Then on your phone, go to WhatsApp → Linked devices → Link a device → *Link with phone number instead* and enter the code.
 
-## Features
+The session is stored in `~/.whatsapp-baileys-auth` (set `WA_AUTH_DIR` to change it). Anyone with that folder can use your WhatsApp, so keep it private.
 
-- Sends OGG/Opus files as native WhatsApp voice notes (PTT)
-- Automatically splits files exceeding WhatsApp's 16 MB limit
-- Sends a text label before each voice note for easy identification
-- Supports multiple files in a single command
+## Send
+
+```bash
+node send-whatsapp.mjs 919876543210 audio.ogg
+node send-whatsapp.mjs 919876543210 part1.ogg part2.ogg
+node send-whatsapp.mjs audio.ogg --title "Surah Al-Kahf"   # default number
+node send-whatsapp.mjs --text "Build finished ✅"           # text only
+```
+
+- Leave out the phone number to use the default (`WA_DEFAULT_PHONE`).
+- 10-digit numbers get `91` added to the front.
+- Each voice note comes after a label message: the `--title` you give, or a cleaned-up version of the filename.
+- Files over WhatsApp's 16 MB limit are split into parts of about 14 MB, sized from the file's bitrate.
+- Each message waits for WhatsApp's server to acknowledge it before the script exits.
+
+Set `WA_LOG_LEVEL=debug` to troubleshoot. Run `--logout` to unlink the device.
