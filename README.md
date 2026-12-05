@@ -40,9 +40,26 @@ node send-whatsapp.mjs --text "Build finished ✅"           # text only
 ```
 
 - Leave out the phone number to use the default (`WA_DEFAULT_PHONE`).
+- To send to a group, use its ID (ending in `@g.us`) in place of the phone number. You must be a member of the group.
 - 10-digit numbers get `91` added to the front.
 - Each voice note comes after a label message: the `--title` you give, or a cleaned-up version of the filename.
 - Files over WhatsApp's 16 MB limit are split into parts of about 14 MB, sized from the file's bitrate.
 - Each message waits for WhatsApp's server to acknowledge it before the script exits. If any message gets no acknowledgement within 30 seconds, the script exits with code 3 (it may still arrive).
+
+## Groups
+
+List the groups you're in, with their IDs:
+
+```bash
+node send-whatsapp.mjs --groups
+# 120363012345678901@g.us  Family  (12 members)
+```
+
+Then send to one:
+
+```bash
+node send-whatsapp.mjs 120363012345678901@g.us --text "Hello everyone"
+node send-whatsapp.mjs 120363012345678901@g.us audio.ogg
+```
 
 Set `WA_LOG_LEVEL=debug` to troubleshoot. Run `--logout` to unlink the device.

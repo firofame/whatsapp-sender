@@ -9,9 +9,11 @@
  *   send-whatsapp [PHONE] file.ogg [more.ogg ...]   Send voice note(s)
  *   send-whatsapp [PHONE] file.ogg --title "TITLE"  Custom label sent before the note
  *   send-whatsapp [PHONE] --text "message"          Send a text message only
+ *   send-whatsapp --groups                          List your groups and their IDs
  *   send-whatsapp --logout                          Unlink this device
  *
- * PHONE: country code + number, no '+' (10-digit numbers get 91 prepended).
+ * PHONE: country code + number, no '+' (10-digit numbers get 91 prepended),
+ * or a group ID ending in @g.us (see --groups).
  * If omitted, WA_DEFAULT_PHONE (or the built-in default) is used.
  * Auth is stored in WA_AUTH_DIR (default ~/.whatsapp-baileys-auth).
  */
@@ -44,7 +46,10 @@ const USAGE = `Usage:
   send-whatsapp [PHONE] file.ogg [more.ogg ...]   Send voice note(s)
   send-whatsapp [PHONE] file.ogg --title "TITLE"  Custom label before the note
   send-whatsapp [PHONE] --text "message"          Send text only
-  send-whatsapp --logout                          Unlink this device`;
+  send-whatsapp --groups                          List your groups and their IDs
+  send-whatsapp --logout                          Unlink this device
+
+PHONE can also be a group ID ending in @g.us (find it with --groups).`;
 
 // libsignal (inside Baileys) logs whole session objects, private keys included,
 // via console.*. Drop those lines unless debugging.
@@ -71,6 +76,7 @@ function parseArgs(argv) {
     const a = argv[i];
     if (a === '--login') opts.mode = 'login';
     else if (a === '--logout') opts.mode = 'logout';
+    else if (a === '--groups') opts.mode = 'groups';
     else if (a === '--pair') { opts.mode = 'pair'; opts.phone = argv[++i]; }
     else if (a === '--title' || a === '-t') opts.title = argv[++i];
     else if (a.startsWith('--title=')) opts.title = a.slice(8);
@@ -85,9 +91,24 @@ function parseArgs(argv) {
     }
     opts.files = rest.map((f) => path.resolve(f));
   }
-  if (opts.mode === 'send' || opts.mode === 'pair') opts.phone = normalizePhone(opts.phone || DEFAULT_PHONE);
+  if (opts.mode === 'pair') opts.phone = normalizePhone(opts.phone || DEFAULT_PHONE);
+  if (opts.mode === 'send') opts.phone = normalizeRecipient(opts.phone || DEFAULT_PHONE);
   return opts;
 }
+
+const isGroup = (r) => /@g\.us$/i.test(r);
+
+// A group ID is used as-is; anything else is treated as a phone number.
+function normalizeRecipient(r) {
+  const s = String(r).trim();
+  if (isGroup(s)) {
+    if (!/^[\d-]+@g\.us$/i.test(s)) die(`"${s}" is not a valid group ID. Run --groups to list them.`);
+    return s.toLowerCase();
+  }
+  return normalizePhone(s);
+}
+
+const toJid = (r) => (isGroup(r) ? r : `${r}@s.whatsapp.net`);
 
 function normalizePhone(p) {
   const digits = String(p ?? '').replace(/\D/g, '');
@@ -316,6 +337,22 @@ async function main() {
     return;
   }
 
+  if (opts.mode === 'groups') {
+    const sock = await connect();
+    try {
+      const groups = Object.values(await sock.groupFetchAllParticipating())
+        .sort((a, b) => (a.subject || '').localeCompare(b.subject || ''));
+      if (!groups.length) console.log('You are not in any groups.');
+      for (const g of groups) {
+        const members = g.participants?.length ?? g.size;
+        console.log(`${g.id}  ${g.subject || '(no name)'}${members ? `  (${members} members)` : ''}`);
+      }
+    } finally {
+      sock.end(undefined);
+    }
+    return;
+  }
+
   if (opts.mode === 'login' || opts.mode === 'pair') {
     const sock = await connect({ showQr: opts.mode === 'login', pairPhone: opts.mode === 'pair' ? opts.phone : null });
     console.log(`✅ Linked as ${sock.user?.id}. Session saved to ${AUTH_DIR}`);
@@ -327,7 +364,7 @@ async function main() {
   for (const f of opts.files) if (!fs.existsSync(f)) die(`${f} does not exist.`);
 
   const sock = await connect();
-  const jid = `${opts.phone}@s.whatsapp.net`;
+  const jid = toJid(opts.phone);
   try {
     if (opts.text) {
       await sendAndConfirm(sock, jid, { text: opts.text });
