@@ -35,6 +35,7 @@ const MAX_BYTES = 16 * 1024 * 1024; // WhatsApp's audio limit
 const TARGET_PART_BYTES = 14 * 1024 * 1024; // leave headroom under the limit
 const CONNECT_TIMEOUT_MS = 60_000;
 const ACK_TIMEOUT_MS = 30_000;
+const EXIT_UNACKED = 3; // sent, but WhatsApp's server never confirmed it
 const LABEL_PREFIXES = ['📖', '🌸', '🌹', '✨', '⚡', '🕌', '🕋', '*'];
 
 const USAGE = `Usage:
@@ -165,25 +166,36 @@ async function connect({ pairPhone = null, showQr = false } = {}) {
   });
 }
 
-/** Wait until WhatsApp's server acknowledges a sent message. */
-function waitForAck(sock, msgId) {
-  return new Promise((resolve) => {
-    const done = (ok) => { clearTimeout(t); sock.ev.off('messages.update', onUpdate); resolve(ok); };
-    const onUpdate = (updates) => {
-      for (const { key, update } of updates) {
-        if (key.id === msgId && typeof update.status === 'number' && update.status >= 2) done(true);
-      }
-    };
-    const t = setTimeout(() => done(false), ACK_TIMEOUT_MS);
-    sock.ev.on('messages.update', onUpdate);
-  });
-}
+let unacked = 0;
 
+/**
+ * Send a message and wait until WhatsApp's server acknowledges it. The status
+ * listener is attached before sending, so a receipt that arrives before
+ * sendMessage() resolves is not missed.
+ */
 async function sendAndConfirm(sock, jid, content) {
-  const msg = await sock.sendMessage(jid, content);
-  const acked = await waitForAck(sock, msg.key.id);
-  if (!acked) console.warn('⚠️  No server ack within 30s (message may still arrive).');
-  return msg;
+  const acked = new Set();
+  let onAck = () => {};
+  const onUpdate = (updates) => {
+    for (const { key, update } of updates) {
+      if (typeof update.status === 'number' && update.status >= 2) { acked.add(key.id); onAck(); }
+    }
+  };
+  sock.ev.on('messages.update', onUpdate);
+  try {
+    const msg = await sock.sendMessage(jid, content);
+    const ok = acked.has(msg.key.id) || await new Promise((resolve) => {
+      const t = setTimeout(() => resolve(false), ACK_TIMEOUT_MS);
+      onAck = () => { if (acked.has(msg.key.id)) { clearTimeout(t); resolve(true); } };
+    });
+    if (!ok) {
+      unacked++;
+      console.warn('⚠️  No server ack within 30s (message may still arrive).');
+    }
+    return msg;
+  } finally {
+    sock.ev.off('messages.update', onUpdate);
+  }
 }
 
 // ---------- audio helpers ----------
@@ -331,4 +343,4 @@ async function main() {
   }
 }
 
-main().then(() => process.exit(0)).catch((e) => die(e.message));
+main().then(() => process.exit(unacked ? EXIT_UNACKED : 0)).catch((e) => die(e.message));
