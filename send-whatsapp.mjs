@@ -35,6 +35,7 @@ const MAX_BYTES = 16 * 1024 * 1024; // WhatsApp's audio limit
 const TARGET_PART_BYTES = 14 * 1024 * 1024; // leave headroom under the limit
 const CONNECT_TIMEOUT_MS = 60_000;
 const ACK_TIMEOUT_MS = 30_000;
+const EXIT_UNACKED = 3; // sent, but WhatsApp's server never confirmed it
 const LABEL_PREFIXES = ['📖', '🌸', '🌹', '✨', '⚡', '🕌', '🕋', '*'];
 
 const USAGE = `Usage:
@@ -179,10 +180,15 @@ function waitForAck(sock, msgId) {
   });
 }
 
+let unacked = 0;
+
 async function sendAndConfirm(sock, jid, content) {
   const msg = await sock.sendMessage(jid, content);
   const acked = await waitForAck(sock, msg.key.id);
-  if (!acked) console.warn('⚠️  No server ack within 30s (message may still arrive).');
+  if (!acked) {
+    unacked++;
+    console.warn('⚠️  No server ack within 30s (message may still arrive).');
+  }
   return msg;
 }
 
@@ -331,4 +337,4 @@ async function main() {
   }
 }
 
-main().then(() => process.exit(0)).catch((e) => die(e.message));
+main().then(() => process.exit(unacked ? EXIT_UNACKED : 0)).catch((e) => die(e.message));
